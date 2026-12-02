@@ -1,0 +1,11 @@
+# All imported survey versions, generated profiles, runs, and user feedback are local/private.
+/data/**
+!/data/.gitkeep
+.env
+.streamlit/secrets.toml
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+*.pyc
+.vercel/

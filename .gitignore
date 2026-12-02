@@ -1,0 +1,21 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local runtime data & user logs
+consumersim/data/versions/
+consumersim/data/runs/
+consumersim/data/feedback/
+
+# OS & editor files
+.DS_Store
+.vscode/
+.vercel/

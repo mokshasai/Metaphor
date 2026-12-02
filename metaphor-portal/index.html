@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Metaphor — One consumer intelligence platform with two dedicated lenses: ConsumerSim for brand operators and Reaction Lab for investors." />
+  <title>Metaphor — Consumer Intelligence for Operators &amp; Investors</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container nav-row">
+      <a href="#top" class="logo" aria-label="Metaphor home">
+        <span class="logo-glyph" aria-hidden="true"><i></i><i></i><i></i></span>metaphor<span class="logo-dot">.</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#products">Products</a>
+        <a href="#how">How they connect</a>
+        <a href="#links">Endpoints</a>
+      </nav>
+      <a href="#products" class="btn btn-dark">Choose your workspace ↗</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">ONE PLATFORM · TWO PERSPECTIVES</div>
+        <h1>Consumer intelligence for <span class="ink-underline">every decision.</span></h1>
+        <p class="hero-lede">
+          <strong>Metaphor</strong> brings together two specialized workspaces powered by grounded consumer behavior:
+          <strong>ConsumerSim</strong> for brand operators testing pre-launch moves, and <strong>Reaction Lab</strong> for investors forecasting pre-earnings revenue.
+        </p>
+        <div class="hero-actions">
+          <a id="heroBizBtn" href="http://127.0.0.1:8502" target="_blank" rel="noopener" class="btn btn-accent">Launch ConsumerSim (Business) ↗</a>
+          <a id="heroInvBtn" href="http://127.0.0.1:8775" target="_blank" rel="noopener" class="btn btn-outline">Launch Reaction Lab (Investor) ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="products" class="products-section">
+      <div class="container products-grid">
+        <article class="product-card business">
+          <span class="product-tag">01 / BUSINESS PERSPECTIVE</span>
+          <h2>ConsumerSim</h2>
+          <p class="lead">
+            <strong>Try the business decision before the launch.</strong> Built for consumer brand founders and operators to stress-test pricing, product ideas, and market shifts using their own survey data.
+          </p>
+          <ul class="feature-list">
+            <li>Upload Google Forms CSV/XLSX or synthetic-agent JSON with immutable versioning</li>
+            <li>Build evidence-grounded personas without inventing missing traits</li>
+            <li>Simulate price shocks, competitor moves, and budget squeeze over 1–12 months</li>
+            <li>Optional Gemini concept interviews with strict privacy boundaries</li>
+          </ul>
+          <div class="card-actions">
+            <a id="bizLaunchBtn" href="http://127.0.0.1:8502" target="_blank" rel="noopener" class="btn btn-dark">Open ConsumerSim Studio ↗</a>
+          </div>
+          <div class="url-note">
+            <span>Target URL: <code id="bizUrlLabel">http://127.0.0.1:8502</code></span>
+            <span>Run: <code>python run_web.py</code></span>
+          </div>
+        </article>
+
+        <article class="product-card investor">
+          <span class="product-tag">02 / INVESTOR PERSPECTIVE</span>
+          <h2>Reaction Lab</h2>
+          <p class="lead">
+            <strong>Spot revenue surprises before earnings.</strong> Built for equity analysts and investors to benchmark consumer-informed revenue forecasts against Wall Street consensus.
+          </p>
+          <ul class="feature-list">
+            <li>Frozen pre-earnings targets locked ahead of reported results</li>
+            <li>Audited historical cohorts with transparent wins, ties, and losses</li>
+            <li>Live Yahoo Finance stock quotes &amp; historical earnings replay</li>
+            <li>Built independently for investor-grade forecasting &amp; market impact</li>
+          </ul>
+          <div class="card-actions">
+            <a id="invLaunchBtn" href="http://127.0.0.1:8775" target="_blank" rel="noopener" class="btn btn-dark">Open Reaction Lab Terminal ↗</a>
+            <a id="invDemoBtn" href="https://reaction-lab-demo.onrender.com/" target="_blank" rel="noopener" class="btn btn-outline">Live Render Demo ↗</a>
+          </div>
+          <div class="url-note">
+            <span>Target URL: <code id="invUrlLabel">http://127.0.0.1:8775</code></span>
+            <span>Run: <code>python3 server.py</code></span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="how" class="connect-section">
+      <div class="container">
+        <h2>Why two workspaces under Metaphor?</h2>
+        <p class="sub">Both products share the same consumer-behavior DNA, kept cleanly separated so each user gets zero clutter and the exact tools they need.</p>
+        <div class="connect-grid">
+          <div class="connect-card">
+            <small>SHARED FOUNDATION</small>
+            <h3>Grounded in real survey data</h3>
+            <p>Neither product relies on ungrounded chatbot guesses. Personas and demand signals stay anchored to structured consumer evidence.</p>
+          </div>
+          <div class="connect-card">
+            <small>OPERATOR LENS</small>
+            <h3>ConsumerSim drives internal strategy</h3>
+            <p>Helps brands answer: <em>“If we raise price by 18%, how many customers keep buying, switch, or buy less?”</em></p>
+          </div>
+          <div class="connect-card">
+            <small>INVESTOR LENS</small>
+            <h3>Reaction Lab benchmarks the market</h3>
+            <p>Helps analysts answer: <em>“Does consumer demand signal a revenue beat or miss versus Wall Street consensus?”</em></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="links" class="config-section">
+      <div class="container">
+        <div class="config-box">
+          <div>
+            <h3>Workspace URLs</h3>
+            <p>Point these buttons to your local servers or deployed links (saved in your browser).</p>
+          </div>
+          <form id="urlConfigForm" class="config-inputs">
+            <label>ConsumerSim URL
+              <input id="bizUrlInput" type="url" value="http://127.0.0.1:8502" />
+            </label>
+            <label>Reaction Lab URL
+              <input id="invUrlInput" type="url" value="http://127.0.0.1:8775" />
+            </label>
+            <button type="submit" class="btn btn-accent">Save links</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-row">
+      <span><strong>Metaphor</strong> · ConsumerSim (Business) + Reaction Lab (Investor)</span>
+      <span>Independent workspaces · Unified umbrella portal</span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Optional dependencies for the SocSci210 bounded streaming inspector.
+# Do not install for normal Streamlit use.
+datasets>=3.0,<6
+huggingface_hub>=0.28,<2

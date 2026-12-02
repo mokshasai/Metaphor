@@ -1,0 +1,3 @@
+# Optional private Google Sheets (service account, read-only) sync.
+gspread>=6.0,<7
+google-auth>=2.20,<3
