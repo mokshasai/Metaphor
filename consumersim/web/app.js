@@ -177,17 +177,89 @@
   function renderPanels(panels){const mx=Math.max(1,...panels.map(p=>p.survey_profiles||0));$('panelRows').innerHTML=panels.map(p=>`<div class="panel-row"><label title="${safe(p.definition)}">${safe(p.panel)}</label><div class="panel-track"><span style="width:${Math.max(0,(p.survey_profiles||0)/mx*100)}%"></span></div><strong>${fmtInt(p.survey_profiles)}</strong></div>`).join('');}
   $('briefButton').addEventListener('click',()=>{if(lastRun)window.location.href='/api/runs/'+encodeURIComponent(lastRun.run_id)+'/brief';});
 
+  let lastPlaygroundReport=null;
+  api('/api/playground/status').then(s=>{
+    if($('pgKeyStatus')) $('pgKeyStatus').textContent=s.gemini_configured?'✓ Gemini backend ready':'⚠ Set GOOGLE_API_KEY in .env on backend';
+  }).catch(()=>{});
+
   $('aiForm').addEventListener('submit',async e=>{
     e.preventDefault();
-    if(!activeVersion){showStep('data');toast('Choose a dataset first.',true);return;}
-    if(!$('aiConsent').checked){toast('Consent is required before an AI request.',true);return;}
-    const b=$('aiButton');b.disabled=true;b.textContent='Generating possible reactions…';
+    const src=$('pgSource').value;
+    if(src==='company_data'&&!activeVersion){showStep('data');toast('Choose or upload a company dataset first, or switch Persona source to Synthetic / SocSci210.',true);return;}
+    const b=$('aiButton');b.disabled=true;b.textContent='Simulating persona panel…';
     try{
-      const result=await api('/api/ai',jsonReq({version_id:activeVersion,idea:$('idea').value,api_key:$('aiKey').value,model:'gemini-2.5-flash',sample_count:+$('aiCount').value,consent:true}));
+      const r=await api('/api/playground/run',jsonReq({
+        idea:$('idea').value,
+        source:src,
+        panel_size:+$('pgSize').value,
+        target_audience:$('pgAudience').value,
+        version_id:activeVersion||''
+      }));
+      lastPlaygroundReport=r;
+      const s=r.sentiment_breakdown||{};
       $('aiResults').hidden=false;
-      $('aiResults').innerHTML=result.reactions.map(p=>`<div class="ai-reaction"><strong>${safe(p.agent_id)} · ${safe(p.reaction.replace('_',' '))}</strong><p>Concern: ${safe(p.concern)}</p><p>Ask a real customer: ${safe(p.validation_question)}</p></div>`).join('');
-      $('aiKey').value='';
-    }catch(err){toast(err.message,true);}finally{b.disabled=false;b.textContent='Explore AI persona reactions ↗';}
+      $('aiResults').innerHTML=`
+        <div class="pg-summary">
+          <div class="pg-head">
+            <strong>Executive Playground Report (${safe(r.panel_meta?.source)} · ${fmtInt(r.panel_meta?.total_personas)} personas)</strong>
+            <button type="button" id="pgExportBtn" class="btn btn-outline-dark" style="padding:7px 14px;font-size:12px">Download Report (.md) ↧</button>
+          </div>
+          <p>${safe(r.executive_summary)}</p>
+          <div class="pg-bar">
+            <span style="width:${s.adopt_pct||0}%;background:#36a07d"></span>
+            <span style="width:${s.hesitant_pct||0}%;background:#a89fdf"></span>
+            <span style="width:${s.reject_pct||0}%;background:#e89b89"></span>
+          </div>
+          <div class="pg-legend">
+            <span>Adopt: <strong>${s.adopt_pct||0}%</strong></span>
+            <span>Hesitant: <strong>${s.hesitant_pct||0}%</strong></span>
+            <span>Reject: <strong>${s.reject_pct||0}%</strong></span>
+          </div>
+          <div class="pg-lists">
+            <div><strong>Top Objections</strong><ul>${(r.top_objections||[]).map(x=>`<li>${safe(x)}</li>`).join('')}</ul></div>
+            <div><strong>Next Validation Experiments</strong><ul>${(r.recommended_experiments||[]).map(x=>`<li>${safe(x)}</li>`).join('')}</ul></div>
+          </div>
+          <small class="pg-note">${safe(r.methodology_note)}</small>
+        </div>
+        ${(r.persona_reactions||[]).map(p=>`
+          <div class="ai-reaction">
+            <strong>${safe(p.persona_id)} · ${safe(p.segment)} · <span class="pg-stance ${safe(p.stance)}">${safe(p.stance)}</span></strong>
+            <p>${safe(p.reaction)}</p>
+            <p><em>Objection:</em> ${safe(p.key_objection)} · <em>Ask customer:</em> ${safe(p.validation_question)}</p>
+          </div>
+        `).join('')}
+      `;
+      $('pgExportBtn')?.addEventListener('click',()=>{
+        if(!lastPlaygroundReport)return;
+        const rep=lastPlaygroundReport;
+        const sb=rep.sentiment_breakdown||{};
+        const md=[
+          `# ConsumerSim AI Playground Report`,
+          `**Idea:** ${rep.idea}`,
+          `**Source:** ${rep.panel_meta?.source} (${rep.panel_meta?.total_personas} personas)`,
+          ``,
+          `## Executive Summary`,
+          rep.executive_summary,
+          ``,
+          `## Directional Sentiment`,
+          `- Adopt: ${sb.adopt_pct}%`,
+          `- Hesitant: ${sb.hesitant_pct}%`,
+          `- Reject: ${sb.reject_pct}%`,
+          ``,
+          `## Top Objections`,
+          ...(rep.top_objections||[]).map(x=>`- ${x}`),
+          ``,
+          `## Recommended Real-World Experiments`,
+          ...(rep.recommended_experiments||[]).map(x=>`- ${x}`),
+          ``,
+          `> ${rep.methodology_note}`
+        ].join('\n');
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));
+        a.download='ConsumerSim_Playground_Report.md';
+        a.click();
+      });
+    }catch(err){toast(err.message,true);}finally{b.disabled=false;b.textContent='Run AI Playground ↗';}
   });
   ['clarity','usefulness'].forEach(id=>$(id).addEventListener('input',()=>$(id+'Val').textContent=$(id).value));
   $('feedbackForm').addEventListener('submit',async e=>{

@@ -9,3 +9,22 @@
 .persona-gallery{margin-top:20px;border-top:1px solid #e3eae3;padding-top:15px}.persona-gallery h4{font:800 16px Manrope,Arial,sans-serif;margin:0 0 4px}.persona-gallery>p{font-size:11px;color:#8d9e91;margin:0 0 12px}.persona-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.persona-mini{background:#f5f9f6;border:1px solid #e4ede7;border-radius:12px;padding:15px;min-width:0}.persona-mini span{font-size:10px;color:#3c927d;font-weight:800}.persona-mini strong{display:block;font-size:12px;margin:6px 0;line-height:1.4}.persona-mini p{font-size:11px;color:#7d9088;line-height:1.6;max-height:115px;overflow:hidden}.next-questions{background:#f4f4fc;border:1px solid #e6e3f8;border-radius:12px;padding:20px;margin-bottom:14px}.next-questions ol{padding-left:22px;margin:9px 0 0;font-size:12px;color:#566075;line-height:1.9}.next-questions li{padding:3px 0}@media(max-width:800px){.persona-grid{grid-template-columns:1fr}}
 /* The hidden attribute must win against decorative flex/grid component styles. */
 [hidden]{display:none!important}
+
+/* AI Persona Playground */
+.pg-controls{display:grid;grid-template-columns:1.1fr 1fr 1.1fr;gap:10px;margin:14px 0}
+.pg-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pg-status{font-size:12px;font-weight:700;color:#23745b}
+.pg-summary{background:#f7faf8;border:1px solid #dbe6df;border-radius:14px;padding:18px;margin-bottom:12px}
+.pg-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.pg-summary p{font-size:13px;color:#3d524c;line-height:1.65;margin:0 0 12px}
+.pg-bar{display:flex;height:16px;border-radius:99px;overflow:hidden;background:#e6ece9;margin-bottom:8px}
+.pg-bar span{display:block;height:100%}
+.pg-legend{display:flex;gap:18px;font-size:12px;color:#4a5e58;margin-bottom:14px}
+.pg-lists{display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:12px;color:#475953}
+.pg-lists ul{margin:6px 0 0;padding-left:18px;line-height:1.65}
+.pg-note{display:block;margin-top:12px;font-size:11px;color:#788982}
+.pg-stance{text-transform:uppercase;font-size:10px;padding:2px 8px;border-radius:99px;background:#e8efeb}
+.pg-stance.adopt{background:#d7f3e3;color:#176b4f}
+.pg-stance.hesitant{background:#ebe7fb;color:#58429e}
+.pg-stance.reject{background:#fde7e4;color:#a33e34}
+@media(max-width:800px){.pg-controls,.pg-lists{grid-template-columns:1fr}}

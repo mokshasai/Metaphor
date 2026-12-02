@@ -149,7 +149,47 @@
         </div>
       </div>
       <div class="studio-secondary">
-        <section class="ai-box"><div class="ai-left"><div class="eyebrow purple">OPTIONAL / GENERATIVE AI</div><h3>Ask your personas about a new idea<span class="period">.</span></h3><p>Explore possible concerns and questions about a product concept using an opt-in generative AI interview. This is exploratory feedback, not real customer testimony.</p><div class="ai-glyph">✳</div></div><form id="aiForm" class="ai-form"><label class="field-label" for="idea">What concept do you want to test?</label><textarea id="idea" required minlength="4" maxlength="500" placeholder="Example: A sugar-free energy drink in a smaller can priced at $2.49…"></textarea><div class="ai-inline">        <div><label class="field-label" for="aiKey">Your Google API key</label><input id="aiKey" type="password" placeholder="AIza… (not stored)" autocomplete="off" /></div><div><label class="field-label" for="aiCount">Personas</label><select id="aiCount" class="field-select"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></div></div><label class="checkbox-line"><input id="aiConsent" type="checkbox" /><span>I have permission to share the permitted subset of profile data with my AI provider. I understand the results are hypothetical.</span></label><button id="aiButton" type="submit" class="btn btn-dark">Explore AI persona reactions ↗</button><div id="aiResults" class="ai-results" hidden></div></form></section>
+        <section class="ai-box" id="playground">
+          <div class="ai-left">
+            <div class="eyebrow purple">DEFAULT AI PLAYGROUND · GEMINI</div>
+            <h3>Simulate your idea on an AI persona panel<span class="period">.</span></h3>
+            <p>Pick how to build your audience: generate 100–1,000 synthetic personas, sample randomly from Hugging Face <strong>SocSci210</strong>, or use your uploaded company data. Generates a structured qualitative report—not a statistical forecast.</p>
+            <div class="ai-glyph">✳</div>
+          </div>
+          <form id="aiForm" class="ai-form">
+            <label class="field-label" for="idea">What business idea, product, or pricing move do you want to test?</label>
+            <textarea id="idea" required minlength="4" maxlength="800" placeholder="Example: A $2.49 zero-sugar sparkling electrolyte drink targeting college athletes and busy commuters…"></textarea>
+            <div class="pg-controls">
+              <div>
+                <label class="field-label" for="pgSource">Persona source</label>
+                <select id="pgSource" class="field-select">
+                  <option value="synthetic" selected>Synthetic Personas (100–1,000)</option>
+                  <option value="socsci210">Hugging Face: socratesft/SocSci210</option>
+                  <option value="company_data">Uploaded Company Data</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="pgSize">Panel size</label>
+                <select id="pgSize" class="field-select">
+                  <option value="100">100 personas</option>
+                  <option value="500" selected>500 personas</option>
+                  <option value="1000">1,000 personas</option>
+                  <option value="25">25 (SocSci210 random)</option>
+                  <option value="50">50 (SocSci210 random)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="pgAudience">Target audience (optional)</label>
+                <input id="pgAudience" type="text" maxlength="200" placeholder="e.g. Gen-Z commuters, fitness buyers" />
+              </div>
+            </div>
+            <div class="pg-actions">
+              <button id="aiButton" type="submit" class="btn btn-dark">Run AI Playground ↗</button>
+              <span id="pgKeyStatus" class="pg-status">Powered by backend Gemini</span>
+            </div>
+            <div id="aiResults" class="ai-results" hidden></div>
+          </form>
+        </section>
         <section class="feedback-box"><div><span class="section-label">HELP SHAPE THE PRODUCT</span><h3>Was this useful?</h3><p>We are building for early-stage brands. Tell us what was clear, confusing, or missing.</p></div><form id="feedbackForm" class="feedback-form"><label class="field-label" for="feedbackRole">Your role</label><select id="feedbackRole" class="field-select"><option value="Founder / business owner">Founder / business owner</option><option value="Marketing / product">Marketing / product</option><option value="Student / researcher">Student / researcher</option><option value="Other">Other</option></select><div class="ratings"><label>Clarity (1–5)<input type="range" id="clarity" min="1" max="5" value="4" /><span id="clarityVal">4</span></label><label>Usefulness (1–5)<input type="range" id="usefulness" min="1" max="5" value="4" /><span id="usefulnessVal">4</span></label></div><label class="field-label" for="comment">One thing we should improve</label><textarea id="comment" maxlength="500" placeholder="I wish the tool could…"></textarea><button type="submit" class="btn btn-outline-dark">Submit feedback ↗</button><p class="feedback-note" id="feedbackStatus" role="status" aria-live="polite"></p></form></section>
       </div>
     </div></section>

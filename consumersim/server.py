@@ -28,6 +28,7 @@ from src.investor_workflow import (
 from src.personas import personas_from_profiles
 from src.ai_concept import interview_many
 from src.pilot_feedback import save_feedback
+from src.playground import run_playground_simulation
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -62,6 +63,14 @@ class FeedbackRequest(BaseModel):
     clarity: int = Field(..., ge=1, le=5)
     usefulness: int = Field(..., ge=1, le=5)
     comment: str = Field('', max_length=500)
+
+class PlaygroundRequest(BaseModel):
+    idea: str = Field(..., min_length=4, max_length=800)
+    source: str = Field('synthetic', pattern='^(synthetic|socsci210|company_data)$')
+    panel_size: int = Field(500, ge=5, le=1000)
+    target_audience: str = Field('', max_length=200)
+    version_id: str = Field('', max_length=80)
+    model: str = Field('gemini-2.5-flash', max_length=64)
 
 
 def _jsonify(item: Any) -> Any:
@@ -266,6 +275,42 @@ def ai_concept(q: AIRequest):
     except Exception as exc:
         # Do not leak credentials or raw provider messages in user-facing errors.
         raise HTTPException(502, f'AI request failed ({type(exc).__name__}). Check your key, model, quota, and network.') from exc
+
+
+@app.get('/api/playground/status')
+def playground_status():
+    return {
+        'gemini_configured': bool(os.environ.get('GOOGLE_API_KEY', '').strip()),
+        'default_model': 'gemini-2.5-flash',
+        'sources': ['synthetic', 'socsci210', 'company_data'],
+    }
+
+
+@app.post('/api/playground/run')
+def playground_run(q: PlaygroundRequest):
+    key = os.environ.get('GOOGLE_API_KEY', '').strip()
+    if not key:
+        raise HTTPException(503, 'GOOGLE_API_KEY is not configured on the backend')
+    profiles = None
+    if q.source == 'company_data':
+        if not q.version_id:
+            raise HTTPException(400, 'Select or upload a company dataset first to use company_data')
+        bundle, _ = _version(q.version_id)
+        profiles = bundle.profiles
+    try:
+        return run_playground_simulation(
+            idea=q.idea,
+            source=q.source,
+            panel_size=q.panel_size,
+            target_audience=q.target_audience,
+            company_profiles=profiles,
+            api_key=key,
+            model=q.model,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f'Playground simulation failed ({type(exc).__name__}). Check Gemini key, quota, and network.') from exc
 
 
 @app.post('/api/feedback')
