@@ -1,282 +1,207 @@
-/* ConsumerSim Web Studio — native JavaScript, no tracking, no frontend frameworks.
-   All metrics and decisions are calculated on the Python server from uploaded data.
-   The homepage hero contains a purely illustrative concept card, no survey records. */
+/* ConsumerSim: explicit inputs, inspectable AI hypotheses, separate human validation. */
 (() => {
   'use strict';
-  const $ = (id) => document.getElementById(id);
-  const qsa = (selector) => Array.from(document.querySelectorAll(selector));
-  let activeVersion = null;
-  let activeMeta = null;
-  let lastRun = null;
-  let versions = [];
-
-  function safe(v) {return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-  function number(v, d = 1) {return (v === null || v === undefined || !Number.isFinite(Number(v))) ? 'Not estimated' : Number(v).toFixed(d);}
-  const fmtInt = (v) => (Number(v) || 0).toLocaleString();
-  async function api(path, options = {}) {
+  const $ = id => document.getElementById(id);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let study = null, currentStep = 'brief', busy = false, panelRequest = 0;
+  let hostedDemo = false;
+  let aiConfigured = false;
+  const browserStore = window.ConsumerSimStorage;
+  const examples = {
+    drink: {idea:'A $2.49 zero-sugar electrolyte drink sold at campus convenience stores. It offers hydration without the high caffeine of an energy drink.', audience:'College students who work out and buy drinks on campus', current_solution:'Water, sports drinks, and energy drinks', alternative:'The same zero-sugar electrolyte drink in a $7.99 four-pack at campus stores instead of a $2.49 single can.'},
+    app: {idea:'A $14.99/month fitness app combining personalized workout plans and AI meal suggestions in one subscription, replacing a $9.99 workout-only plan.', audience:'Existing fitness-app subscribers who plan their own meals', current_solution:'A $9.99 workout app plus free meal-planning resources', alternative:'Keep the $9.99/month workout plan and offer optional AI meal suggestions as a $3/month add-on.'},
+    bundle: {idea:'A $25 weekly campus pickup bundle with ingredients and simple recipes for five vegetarian dinners, designed to reduce grocery planning.', audience:'Students who cook vegetarian food in a shared kitchen', current_solution:'Grocery shopping, dining halls, or takeout', alternative:'A $6 single vegetarian meal kit picked up on campus with no weekly commitment.'}
+  };
+  async function api(path, body) {
     let response;
-    try { response = await fetch(path, options); }
-    catch(e) { throw new Error('Cannot reach the ConsumerSim server. Check that run_web.py is running.'); }
-    const ct = response.headers.get('content-type') || '';
-    const data = ct.includes('application/json') ? await response.json() : await response.text();
-    if (!response.ok) {throw new Error(typeof data === 'object' ? String(data.detail || 'Request failed') : data.slice(0,200));}
+    try { response = await fetch(path, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}); }
+    catch { throw new Error('Cannot reach ConsumerSim. Start the local server and try again.'); }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = Array.isArray(data.detail) ? data.detail.map(x => x.msg).join(' ') : data.detail;
+      throw new Error(detail || 'This request could not be completed. Please try again.');
+    }
     return data;
   }
-  const jsonReq = (data) => ({method:'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data)});
-  function toast(message, error = false) {const el=$('toast'); el.textContent=message; el.hidden=false;el.classList.toggle('error',error);el.scrollIntoView({block:'nearest',behavior:'smooth'});}
+  function notify(message, error = false) { $('toast').textContent = message; $('toast').classList.toggle('error',error); $('toast').hidden = false; $('toast').scrollIntoView({block:'nearest',behavior:'smooth'}); }
+  function showView(name) {
+    if (busy) return;
+    ['studio','history','guide'].forEach(x => $('view-'+x).hidden = name !== x);
+    all('[data-view]').forEach(x => x.classList.toggle('active', x.dataset.view === name));
+    $('pageLabel').textContent = {studio:'Concept studio',history:'Saved studies',guide:'How to use this'}[name];
+    $('toast').hidden = true;
+    if (name === 'history') loadHistory();
+  }
   function showStep(name) {
-    ['data','scenario','results'].forEach(s=>{$('pane-'+s).classList.toggle('active',s===name);});
-    qsa('.step-nav').forEach(b=>b.classList.toggle('active',b.dataset.step===name));
-    $('toast').hidden=true;
-    $('studio').scrollIntoView({behavior:'smooth',block:'start'});
-  }
-  qsa('.step-nav').forEach(b=>b.addEventListener('click',()=>showStep(b.dataset.step)));
-  qsa('[data-goto]').forEach(b=>b.addEventListener('click',()=>showStep(b.dataset.goto)));
-  $('navMobile').addEventListener('click',()=>document.querySelector('.nav-links').classList.toggle('mobile-open'));
-
-  async function refreshVersions() {
-    const result=await api('/api/versions');
-    versions=result.versions || [];
-    const picker=$('versionSelect');
-    picker.innerHTML=versions.length ? '<option value="">Choose a saved version…</option>'+versions.map(v=>`<option value="${safe(v.version_id)}">${safe(v.original_filename)} · ${fmtInt(v.response_count)} records · ${safe(v.created_at_utc.slice(0,10))}</option>`).join('') : '<option value="">No saved datasets yet</option>';
-    $('versionMeta').textContent = versions.length ? `${versions.length} locally saved version${versions.length===1?'':'s'} are available. Each import creates a separate snapshot.` : 'You have not imported data yet. Upload your first survey export to begin.';
-    $('loadVersionButton').disabled=true;
-  }
-  $('versionSelect').addEventListener('change',e=>{
-    const v=versions.find(v=>v.version_id===e.target.value);
-    $('loadVersionButton').disabled=!v;
-    $('versionMeta').textContent=v ? `Imported ${new Date(v.created_at_utc).toLocaleString()} · ${fmtInt(v.response_count)} profiles · ${v.synthetic?'Synthetic bootstrap population':'Survey responses'} · ${v.version_id}` : 'Select a saved dataset to inspect.';
-  });
-  $('loadVersionButton').addEventListener('click',async()=>{
-    const id=$('versionSelect').value;
-    if(!id)return;
-    await openVersion(id);
-  });
-  $('datasetFile').addEventListener('change',e=>setSelectedFile(e.target.files?.[0]));
-  function setSelectedFile(file) {
-    $('uploadName').textContent=file ? file.name : 'Drop a file here or click to browse';
-    $('uploadButton').disabled=!file;
-    if(file && file.size>20*1024*1024){$('uploadButton').disabled=true;toast('Selected file exceeds 20 MB.',true);}
-  }
-  const dz=$('dropzone');
-  ['dragenter','dragover'].forEach(evt=>dz.addEventListener(evt,e=>{e.preventDefault();dz.classList.add('over');}));
-  ['dragleave','drop'].forEach(evt=>dz.addEventListener(evt,e=>{e.preventDefault();dz.classList.remove('over');}));
-  dz.addEventListener('drop',e=>{
-    if(e.dataTransfer?.files?.length){const f=e.dataTransfer.files[0]; const dt=new DataTransfer();dt.items.add(f);$('datasetFile').files=dt.files;setSelectedFile(f);}
-  });
-  $('uploadButton').addEventListener('click',async()=>{
-    const f=$('datasetFile').files[0];if(!f)return;
-    const b=$('uploadButton');b.disabled=true;b.textContent='Cleaning and saving…';
-    try{
-      const data=new FormData();data.append('file',f,f.name);
-      const meta=await api('/api/versions',{method:'POST',body:data});
-      await refreshVersions();await openVersion(meta.version_id);
-    }catch(e){toast(e.message,true);}finally{b.textContent='Save new version & open ↗';b.disabled=false;}
-  });
-  async function openVersion(id) {
-    try{
-      const v=await api('/api/versions/'+encodeURIComponent(id));
-      activeVersion=id; activeMeta=v.metadata; lastRun=null;
-      $('statusDot').classList.add('on');
-      $('activeStatus').textContent=`${fmtInt(v.count)} active profiles`;
-      $('scenarioGate').hidden=true;$('scenarioForm').hidden=false;
-      $('resultGate').hidden=false;$('resultContent').hidden=true;
-      const p=v.metadata;
-      const provenance=p.synthetic ? `<span class="dataset-warning">Synthetic bootstrap · ${fmtInt(p.independent_source_respondents)} original templates</span>` : '<span class="dataset-warning">Survey-based profiles</span>';
-      $('activeDataset').hidden=false;
-      $('activeDataset').innerHTML=`<strong>✓ Dataset active:</strong> ${safe(p.original_filename)} · ${fmtInt(v.count)} profile records · ${safe(id)}<br/>${provenance} ${p.warning?'<br/>'+safe(p.warning):''}`;
-      $('personaGallery').hidden=false;
-      $('personaGallery').innerHTML=`<h4>Meet a few of your customer personas</h4><p>These are evidence-based descriptions, not separate trained AI models.</p><div class="persona-grid">${(v.sample_personas||[]).slice(0,3).map(p=>`<div class="persona-mini"><span>◈ ${safe(p.agent_id)}</span><strong>${safe(p.title)}</strong><p>${safe(p.summary).slice(0,310)}${p.summary.length>310?'…':''}</p></div>`).join('')}</div>`;
-      toast(`Dataset opened: ${fmtInt(v.count)} profiles. You can now configure a scenario.`);
-      showStep('scenario');
-    }catch(e){toast(e.message,true);}
-  }
-
-  function scenarioParams() { return {
-    version_id: activeVersion,
-    brand:$('brand').value,
-    target_price_pct:+$('targetPrice').value,
-    rival_price_pct:+$('rivalPrice').value,
-    discretionary_squeeze_pct:+$('squeeze').value,
-    commodity_cost_pct:+$('commodity').value,
-    months:+$('months').value,
-    reference_price:+$('refPrice').value,
-    reduced_quantity_factor:+$('reducedFactor').value,
-    target_category_share:+$('shareFactor').value,
-    baseline_monthly_units_m:+$('companyUnits').value,
-    net_revenue_per_unit:+$('unitRevenue').value,
-    baseline_variable_cost_per_unit:+$('unitCost').value,
-  };}
-  const sliders=[['targetPrice','targetPriceVal',true],['rivalPrice','rivalPriceVal',true],['squeeze','squeezeVal',false],['commodity','commodityVal',true]];
-  function updateQuestion(){const p=scenarioParams();$('scenarioQuestion').textContent=`If ${p.brand} changes prices by ${p.target_price_pct>0?'+':''}${p.target_price_pct}% while competitors shift ${p.rival_price_pct>0?'+':''}${p.rival_price_pct}%, what might customers do?`;}
-  sliders.forEach(([id,val,signed])=>$(id).addEventListener('input',()=>{$(val).textContent=(`${signed && +$(id).value>0?'+':''}${$(id).value}%`);updateQuestion();}));
-  ['brand','months'].forEach(id=>$(id).addEventListener('change',updateQuestion));
-  $('scenarioForm').addEventListener('submit',async e=>{
-    e.preventDefault();
-    if(!activeVersion){showStep('data');return;}
-    const b=$('runButton');b.disabled=true;b.textContent='Simulating…';
-    try{
-      lastRun=await api('/api/run',jsonReq(scenarioParams()));
-      renderRun(lastRun);showStep('results');
-    }catch(e){toast(e.message,true);}finally{b.disabled=false;b.textContent='Run simulation ↗';}
-  });
-  const outcomeColors={keep:'#46b696',switch:'#8f83ca',buy_less:'#e7ab83',stop:'#c97d78',uncertain:'#b5bdc2',outside_target:'#c5d3d4'};
-  const labels={keep:'Keep buying',switch:'Switch',buy_less:'Buy less',stop:'Stop',uncertain:'Uncertain',outside_target:'Outside target'};
-  function metric(label,value,desc){return `<div class="metric"><small>${safe(label)}</small><strong>${safe(value)}</strong><p>${safe(desc)}</p></div>`;}
-  function renderRun(r){
-    $('resultGate').hidden=true;$('resultContent').hidden=false;
-    const month=r.monthly[r.monthly.length-1];const fin=r.finance[r.finance.length-1];
-    const core=(r.panels||[]).find(p=>p.panel==='Core brand buyers');
-    $('metricGrid').innerHTML=[
-      metric('CORE CONSUMER PROFILES',fmtInt(core?.survey_profiles||0),'Survey profiles mentioning the target'),
-      metric('PREDICTION COVERAGE',number(month.coverage_pct,0)+'%','Covered core profiles in this scenario'),
-      metric('VOLUME SENSITIVITY',month.volume_delta_pct===null?'N/A':(month.volume_delta_pct>0?'+':'')+number(month.volume_delta_pct,1)+'%','Estimated change; covered cases only'),
-      metric('REVENUE SENSITIVITY',fin.revenue_change_pct===null?'N/A':(fin.revenue_change_pct>0?'+':'')+number(fin.revenue_change_pct,1)+'%','Based on hypothetical company inputs'),
-    ].join('');
-    renderVolumeChart(r.monthly);
-    renderResponses(r.outcomes);
-    renderPanels(r.panels);
-    $('financeGrid').innerHTML=[
-      metric('BASELINE MONTHLY REVENUE',fin.revenue_before_m===null?'N/A':number(fin.revenue_before_m,2)+'M','Illustrative currency units'),
-      metric('SCENARIO MONTHLY REVENUE',fin.revenue_after_m===null?'N/A':number(fin.revenue_after_m,2)+'M','Based on covered core-panel volume'),
-      metric('CONTRIBUTION DELTA',fin.contribution_change_m===null?'N/A':(fin.contribution_change_m>0?'+':'')+number(fin.contribution_change_m,2)+'M','Change before company fixed costs'),
-    ].join('');
-    const needed=[];
-    if(month.coverage_pct<70)needed.push('Which missing respondent details would improve coverage before making a pricing decision?');
-    if(month.volume_delta_pct!==null && month.volume_delta_pct<-5)needed.push('Would customers actually switch or reduce purchases at this price? Test with a small real-world pilot.');
-    if(r.assumptions.rival_price_pct>=r.assumptions.target_price_pct)needed.push('Are rival products really cheaper when competitors change prices too?');
-    if(fin.revenue_change_pct!==null && fin.revenue_change_pct<0)needed.push('Could a smaller price increase protect revenue under the same spending squeeze?');
-    if(!needed.length)needed.push('Which outcomes would a live customer test or transaction analysis confirm?');
-    $('nextQuestions').innerHTML=`<div class="chart-title"><h4>Questions to validate next</h4><small>Your best next step is testing the assumptions with real buyers</small></div><ol>${needed.slice(0,3).map(t=>`<li>${safe(t)}</li>`).join('')}</ol>`;
-    $('examplesTable').innerHTML=(r.examples||[]).map(x=>`<tr><td>${safe(x.agent_id)}</td><td>${safe(x.panel)}</td><td><strong>${safe(labels[x.choice]||x.choice)}</strong></td><td>${safe(x.reason)}</td></tr>`).join('')||'<tr><td colspan="4">No examples available.</td></tr>';
-  }
-  function renderVolumeChart(rows){
-    const values=rows.map(r=>r.volume_delta_pct);
-    if(!values.some(x=>x!==null)){$('volumeChart').innerHTML='<div class="empty-state" style="min-height:185px"><h4>Not estimated</h4><p>No core profiles had enough information for the volume calculation.</p></div>';return;}
-    const w=570,h=230,left=45,right=13,top=16,bottom=30;
-    const finite=values.filter(x=>x!==null).map(Number);
-    const lo=Math.min(-5,Math.floor(Math.min(...finite,0)/10)*10),hi=Math.max(5,Math.ceil(Math.max(...finite,0)/10)*10);
-    const x=i=>left+(rows.length===1?(w-left-right)/2:i*(w-left-right)/(rows.length-1));
-    const y=v=>top+(hi-v)*(h-top-bottom)/(hi-lo);
-    const pts=rows.filter(r=>r.volume_delta_pct!==null).map(r=>({x:x(rows.indexOf(r)),y:y(r.volume_delta_pct)}));
-    let grid='';for(let i=0;i<=4;i++){let v=lo+(hi-lo)*i/4;let yy=y(v);grid+=`<line class="plot-grid" x1="${left}" y1="${yy}" x2="${w-right}" y2="${yy}"/><text class="axis-label" x="${left-6}" y="${yy+4}" text-anchor="end">${v.toFixed(0)}%</text>`;}
-    const line=pts.map((p,i)=>`${i?'L':'M'}${p.x},${p.y}`).join(' ');
-    const area=pts.length>0?line+` L${pts[pts.length-1].x},${h-bottom} L${pts[0].x},${h-bottom} Z`:'';
-    const labels=rows.map((r,i)=>`<text class="axis-label" text-anchor="middle" x="${x(i)}" y="${h-7}">${r.month}</text>`).join('');
-    const dots=pts.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#308973" stroke="#fff" stroke-width="2"/>`).join('');
-    $('volumeChart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" class="chart-svg" role="img" aria-label="Estimated target-brand volume change by simulated month">${grid}<path class="plot-area" d="${area}"/><path class="line-plot" d="${line}"/>${dots}${labels}</svg>`;
-  }
-  function renderResponses(rows){
-    // Show the *core panel* separately; otherwise the outside-target count dominates the chart.
-    const core=rows.filter(r=>r.panel==='Core brand buyers' && r.choice!=='outside_target');
-    const total=core.reduce((s,r)=>s+Number(r.scenario_weight||0),0);
-    if(!total){$('responseChart').innerHTML='<div style="color:#81958f;font-size:13px">No identifiable core buyers in this dataset for the selected brand.</div>';return;}
-    const order=['keep','switch','buy_less','stop','uncertain'];
-    $('responseChart').innerHTML=`<div class="response-bar" aria-label="Weighted reaction distribution">${order.map(k=>{const n=core.filter(r=>r.choice===k).reduce((s,r)=>s+Number(r.scenario_weight),0);return `<span title="${safe(labels[k])}: ${Math.round(n/total*100)}%" style="width:${n/total*100}%;background:${outcomeColors[k]}"></span>`;}).join('')}</div><div class="response-legend">${order.map(k=>{const n=core.filter(r=>r.choice===k).reduce((s,r)=>s+Number(r.scenario_weight),0);return `<div><span class="legend-color" style="background:${outcomeColors[k]}"></span>${labels[k]}<strong>${Math.round(n/total*100)}%</strong></div>`;}).join('')}</div><div style="font-size:10px;color:#96a49c">Percentages describe modeled outcomes in the core panel, not real consumer behavior.</div>`;
-  }
-  function renderPanels(panels){const mx=Math.max(1,...panels.map(p=>p.survey_profiles||0));$('panelRows').innerHTML=panels.map(p=>`<div class="panel-row"><label title="${safe(p.definition)}">${safe(p.panel)}</label><div class="panel-track"><span style="width:${Math.max(0,(p.survey_profiles||0)/mx*100)}%"></span></div><strong>${fmtInt(p.survey_profiles)}</strong></div>`).join('');}
-  $('briefButton').addEventListener('click',()=>{if(lastRun)window.location.href='/api/runs/'+encodeURIComponent(lastRun.run_id)+'/brief';});
-
-  let lastPlaygroundReport=null;
-  document.querySelectorAll('.pg-preset').forEach(btn=>{
-    btn.addEventListener('click',()=>{
-      $('idea').value=btn.dataset.idea||'';
-      $('pgAudience').value=btn.dataset.aud||'';
+    if (busy) return;
+    currentStep = name;
+    $('view-studio').classList.toggle('study-in-progress', name !== 'brief');
+    ['brief','audience','results'].forEach((x,i) => {
+      $('step-'+x).hidden = x !== name;
+      const button = document.querySelector(`[data-step="${x}"]`);
+      button.classList.toggle('active', x === name);
+      button.classList.toggle('done', i < ['brief','audience','results'].indexOf(name));
+      if (x === name) button.setAttribute('aria-current','step'); else button.removeAttribute('aria-current');
     });
+    $('toast').hidden = true;
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  function payload() {
+    return {idea:$('idea').value.trim(), audience:$('audience').value.trim(), alternative:$('compareToggle').checked ? $('alternative').value.trim() : '', current_solution:$('currentSolution').value.trim(), question:$('question').value, source:document.querySelector('[name="source"]:checked').value, version_id:$('versionSelect').value, consent:$('consent').checked, use_ai:!$('planOnly').checked};
+  }
+  function validateBrief() {
+    $('alternative').setCustomValidity('');
+    if (!$('briefForm').reportValidity()) return false;
+    if ($('compareToggle').checked && $('alternative').value.trim().length < 12) { $('alternative').setCustomValidity('Describe a different second offer in at least 12 characters.'); $('alternative').reportValidity(); return false; }
+    if ($('compareToggle').checked && $('alternative').value.trim().toLowerCase() === $('idea').value.trim().toLowerCase()) { $('alternative').setCustomValidity('Options A and B are identical. Change the price, format, benefit, or commitment.'); $('alternative').reportValidity(); return false; }
+    return true;
+  }
+  function fillBrief(brief) {
+    $('idea').value = brief.idea || ''; $('audience').value = brief.audience || ''; $('currentSolution').value = brief.current_solution || '';
+    if ([...$('question').options].some(o => o.value === brief.question)) $('question').value = brief.question;
+    $('compareToggle').checked = !!brief.alternative; $('alternativeField').hidden = !brief.alternative; $('alternative').value = brief.alternative || ''; $('alternative').setCustomValidity('');
+    const source = brief.source || 'example';
+    all('[name="source"]').forEach(input => input.checked = input.value === source);
+    all('.source-card').forEach(c => c.classList.toggle('selected', c.querySelector('input').checked));
+    $('uploadCard').hidden = source !== 'company_data';
+    if (brief.version_id) $('versionSelect').value = brief.version_id;
+    $('consent').checked = false;
+    $('planOnly').checked = !aiConfigured || brief.use_ai === false;
+    $('runStudy').innerHTML = $('planOnly').checked ? 'Create interview plan <span>→</span>' : 'Explore this idea <span>↗</span>';
+    all('.example-button').forEach(b => b.classList.remove('selected'));
+    persistDraft();
+  }
+  all('[data-view]').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+  $('guideButton').addEventListener('click', () => showView('guide'));
+  all('[data-back]').forEach(b => b.addEventListener('click', () => showStep(b.dataset.back)));
+  all('[data-step]').forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.step === 'audience') { showStep('brief'); if (!validateBrief()) return; showStep('audience'); await loadPanel(); }
+    else showStep(b.dataset.step);
+  }));
+  all('.example-button').forEach(b => b.addEventListener('click', () => {
+    fillBrief(examples[b.dataset.example]); b.classList.add('selected');
+    $('compareToggle').checked = true; $('alternativeField').hidden = false;
+  }));
+  $('alternative').addEventListener('input', () => $('alternative').setCustomValidity(''));
+  $('compareToggle').addEventListener('change', () => { $('alternativeField').hidden = !$('compareToggle').checked; $('alternative').setCustomValidity(''); });
+  // Preserve a draft on this device; imported customer data and API keys are never stored in the browser.
+  try { const draft = JSON.parse(localStorage.getItem('consumersim-draft') || 'null'); if(draft) fillBrief(draft); } catch {}
+  function persistDraft() { try { const p = payload(); localStorage.setItem('consumersim-draft',JSON.stringify({idea:p.idea,audience:p.audience,current_solution:p.current_solution,alternative:p.alternative,question:p.question})); } catch {} }
+  $('briefForm').addEventListener('input', persistDraft);
+  $('briefForm').addEventListener('submit', async e => { e.preventDefault(); if (!validateBrief()) return; showStep('audience'); await loadPanel(); });
+  all('[name="source"]').forEach(input => input.addEventListener('change', async () => { all('.source-card').forEach(c => c.classList.toggle('selected',c.querySelector('input').checked)); $('uploadCard').hidden = payload().source !== 'company_data'; await loadPanel(); }));
+  $('versionSelect').addEventListener('change', loadPanel);
+  async function loadPanel() {
+    const request = ++panelRequest;
+    $('panelGrid').innerHTML = ''; $('panelMeta').textContent = 'Loading the perspectives for this study…';
+    $('runStudy').disabled = true;
+    if (payload().source === 'company_data' && !payload().version_id) { $('panelMeta').textContent = 'Select a saved survey or import data to preview the profiles.'; return; }
+    try {
+      const p = await api('/api/studies/panel', payload());
+      if (request !== panelRequest) return;
+      $('panelMeta').textContent = `${p.panel.length} perspectives · ${p.metadata.independent_respondents} independent source respondents · ${p.metadata.note}`;
+      $('panelGrid').innerHTML = p.panel.map((x,i) => `<article class="persona-card"><span class="avatar">${String(i+1).padStart(2,'0')}</span><h3>${esc(x.name)}</h3><p>${esc(typeof x.context === 'string' ? x.context : Object.entries(x.context).filter(([,v]) => v !== null && v !== '').map(([k,v]) => `${k.replaceAll('_',' ')}: ${Array.isArray(v)?v.join(', '):v}`).join(' · '))}</p><small>${esc(x.focus)}</small></article>`).join('');
+      $('runStudy').disabled = false;
+    } catch(e) { if (request === panelRequest) { $('panelMeta').textContent = e.message; notify(e.message,true); } }
+  }
+  async function loadVersions(selected = '') {
+    const r = await api('/api/versions');
+    $('versionSelect').innerHTML = '<option value="">Choose a saved dataset</option>' + r.versions.map(v => `<option value="${esc(v.version_id)}">${esc(v.original_filename)} · ${v.response_count} records${v.synthetic?' · synthetic':''}</option>`).join('');
+    if (selected) $('versionSelect').value = selected;
+  }
+  $('datasetFile').addEventListener('change', async e => {
+    const file = e.target.files[0]; if (!file) return;
+    if (file.size > 20*1024*1024) { notify('Choose a file smaller than 20 MB.',true); return; }
+    $('runStudy').disabled = true; $('panelMeta').textContent = 'Importing and checking the survey…';
+    try {
+      const form = new FormData(); form.append('file',file);
+      const response = await fetch('/api/versions',{method:'POST',body:form}); const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || 'Could not import this file.');
+      await loadVersions(result.version_id); await loadPanel();
+    } catch(e) { notify(e.message,true); $('panelMeta').textContent = 'Import failed. Select a saved dataset or try a supported file.'; }
+    finally { e.target.value = ''; }
   });
-  api('/api/playground/status').then(s=>{
-    if($('pgKeyStatus')) $('pgKeyStatus').textContent=s.gemini_configured?'✓ Gemini backend ready':'⚠ Set GOOGLE_API_KEY in .env on backend';
-  }).catch(()=>{});
-
-  $('aiForm').addEventListener('submit',async e=>{
-    e.preventDefault();
-    const src=$('pgSource').value;
-    if(src==='company_data'&&!activeVersion){showStep('data');toast('Choose or upload a company dataset first, or switch Persona source to Synthetic / SocSci210.',true);return;}
-    const b=$('aiButton');b.disabled=true;b.textContent='Simulating persona panel…';
-    try{
-      const r=await api('/api/playground/run',jsonReq({
-        idea:$('idea').value,
-        source:src,
-        panel_size:+$('pgSize').value,
-        target_audience:$('pgAudience').value,
-        version_id:activeVersion||''
-      }));
-      lastPlaygroundReport=r;
-      const s=r.sentiment_breakdown||{};
-      $('aiResults').hidden=false;
-      $('aiResults').innerHTML=`
-        <div class="pg-summary">
-          <div class="pg-head">
-            <strong>Executive Playground Report (${safe(r.panel_meta?.source)} · ${fmtInt(r.panel_meta?.total_personas)} personas)</strong>
-            <button type="button" id="pgExportBtn" class="btn btn-outline-dark" style="padding:7px 14px;font-size:12px">Download Report (.md) ↧</button>
-          </div>
-          <p>${safe(r.executive_summary)}</p>
-          <div class="pg-bar">
-            <span style="width:${s.adopt_pct||0}%;background:#36a07d"></span>
-            <span style="width:${s.hesitant_pct||0}%;background:#a89fdf"></span>
-            <span style="width:${s.reject_pct||0}%;background:#e89b89"></span>
-          </div>
-          <div class="pg-legend">
-            <span>Adopt: <strong>${s.adopt_pct||0}%</strong></span>
-            <span>Hesitant: <strong>${s.hesitant_pct||0}%</strong></span>
-            <span>Reject: <strong>${s.reject_pct||0}%</strong></span>
-          </div>
-          <div class="pg-lists">
-            <div><strong>Top Objections</strong><ul>${(r.top_objections||[]).map(x=>`<li>${safe(x)}</li>`).join('')}</ul></div>
-            <div><strong>Next Validation Experiments</strong><ul>${(r.recommended_experiments||[]).map(x=>`<li>${safe(x)}</li>`).join('')}</ul></div>
-          </div>
-          <small class="pg-note">${safe(r.methodology_note)}</small>
-        </div>
-        ${(r.persona_reactions||[]).map(p=>`
-          <div class="ai-reaction">
-            <strong>${safe(p.persona_id)} · ${safe(p.segment)} · <span class="pg-stance ${safe(p.stance)}">${safe(p.stance)}</span></strong>
-            <p>${safe(p.reaction)}</p>
-            <p><em>Objection:</em> ${safe(p.key_objection)} · <em>Ask customer:</em> ${safe(p.validation_question)}</p>
-          </div>
-        `).join('')}
-      `;
-      $('pgExportBtn')?.addEventListener('click',()=>{
-        if(!lastPlaygroundReport)return;
-        const rep=lastPlaygroundReport;
-        const sb=rep.sentiment_breakdown||{};
-        const md=[
-          `# ConsumerSim AI Playground Report`,
-          `**Idea:** ${rep.idea}`,
-          `**Source:** ${rep.panel_meta?.source} (${rep.panel_meta?.total_personas} personas)`,
-          ``,
-          `## Executive Summary`,
-          rep.executive_summary,
-          ``,
-          `## Directional Sentiment`,
-          `- Adopt: ${sb.adopt_pct}%`,
-          `- Hesitant: ${sb.hesitant_pct}%`,
-          `- Reject: ${sb.reject_pct}%`,
-          ``,
-          `## Top Objections`,
-          ...(rep.top_objections||[]).map(x=>`- ${x}`),
-          ``,
-          `## Recommended Real-World Experiments`,
-          ...(rep.recommended_experiments||[]).map(x=>`- ${x}`),
-          ``,
-          `> ${rep.methodology_note}`
-        ].join('\n');
-        const a=document.createElement('a');
-        a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));
-        a.download='ConsumerSim_Playground_Report.md';
-        a.click();
-      });
-    }catch(err){$('aiResults').hidden=false;$('aiResults').innerHTML=`<div class="ai-reaction" style="border-left:3px solid #b94a3e"><strong style="color:#b94a3e">Error</strong><p>${safe(err.message)}</p></div>`;toast(err.message,true);}finally{b.disabled=false;b.textContent='Run AI Playground ↗';}
+  $('planOnly').addEventListener('change', () => { $('runStudy').innerHTML = $('planOnly').checked ? 'Create interview plan <span>→</span>' : 'Explore this idea <span>↗</span>'; });
+  $('runStudy').addEventListener('click', async () => {
+    if (busy) return;
+    const p = payload();
+    if (p.source === 'company_data' && p.use_ai && !p.consent) { notify('Confirm permission to share selected profile fields, or choose interview plan only.',true); $('consent').focus(); return; }
+    if (p.source === 'company_data' && !p.version_id) { notify('Select customer data first.',true); return; }
+    busy = true; $('runStudy').disabled = true; $('step-audience').hidden = true; $('busyState').hidden = false; $('toast').hidden = true;
+    all('.workflow-step,.nav-item').forEach(b => b.disabled = true);
+    let completed = false, failure = '';
+    try { const next = await api('/api/studies',p); renderStudy(next); study = next; completed = true; if(hostedDemo) { try { browserStore.saveStudy(next); } catch(e) { failure = e.message; } } }
+    catch(e) { failure = e.message; }
+    finally { busy = false; $('busyState').hidden = true; $('runStudy').disabled = false; all('.workflow-step,.nav-item').forEach(b => b.disabled = false); showStep(completed ? 'results' : 'audience'); if(failure) notify(failure,true); loadHistoryCount(); }
   });
-  ['clarity','usefulness'].forEach(id=>$(id).addEventListener('input',()=>$(id+'Val').textContent=$(id).value));
-  $('feedbackForm').addEventListener('submit',async e=>{
-    e.preventDefault();
-    if(!activeVersion){showStep('data');toast('Select a dataset first.',true);return;}
-    try{
-      await api('/api/feedback',jsonReq({version_id:activeVersion,role:$('feedbackRole').value,clarity:+$('clarity').value,usefulness:+$('usefulness').value,comment:$('comment').value}));
-      $('feedbackStatus').textContent='Thanks—your feedback was stored on this server.';
-      $('comment').value='';
-    }catch(err){$('feedbackStatus').textContent=err.message;}
+  function selectTab(name) {
+    ['insights','interviews','evidence','method'].forEach(x => { $('tab-'+x).hidden = x !== name; document.querySelector(`[data-tab="${x}"]`).setAttribute('aria-selected',String(x === name)); });
+  }
+  all('[data-tab]').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
+  all('[data-tab]').forEach((b,i) => {
+    const name=b.dataset.tab;b.id='result-tab-'+name;b.setAttribute('aria-controls','tab-'+name);$('tab-'+name).setAttribute('aria-labelledby',b.id);
+    b.addEventListener('keydown',e=>{const tabs=all('[data-tab]');let next=i;if(e.key==='ArrowRight')next=(i+1)%tabs.length;else if(e.key==='ArrowLeft')next=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=tabs.length-1;else return;e.preventDefault();selectTab(tabs[next].dataset.tab);tabs[next].focus();});
   });
-  refreshVersions().catch(err=>toast(err.message,true));
-  updateQuestion();
+  $('openInterviews').addEventListener('click', () => { selectTab('interviews'); $('tab-interviews').scrollIntoView({behavior:'smooth',block:'start'}); });
+  const stanceLabels = {interested:'Possible appeal',uncertain:'Needs clarification',unconvinced:'Potential resistance'};
+  function renderStudy(r) {
+    $('resultsEmpty').hidden = true; $('studyResults').hidden = false;
+    const isAI = r.engine === 'gemini', options = r.brief.alternative ? ['A','B'] : ['A'];
+    $('resultSummary').innerHTML = `<div class="result-hero"><span class="method-pill ${isAI?'':'offline'}">${isAI?'AI HYPOTHESES · NOT CUSTOMER FEEDBACK':'INTERVIEW PLAN · NO SIMULATED REACTIONS'}</span><h3>${esc(r.takeaway)}</h3><p>${esc(r.tradeoff)}</p></div><div class="offer-grid ${options.length===1?'single':''}"><div class="offer-card"><strong>OPTION A</strong><p>${esc(r.brief.idea)}</p></div>${r.brief.alternative?`<div class="offer-card"><strong>OPTION B</strong><p>${esc(r.brief.alternative)}</p></div>`:''}</div><div class="result-meta"><span>Audience: ${esc(r.brief.audience)}</span><span>${isAI?r.panel.length:0} perspectives analyzed</span><span>0 real customer responses collected in this study</span></div>`;
+    $('tab-insights').innerHTML = isAI ? `<p class="insight-caption">Each card is a conditional AI analysis, not a quote from a customer. Compare A and B within the same perspective.</p><div class="reaction-grid">${r.panel.map((p,i) => `<article class="reaction-card"><div class="reaction-head"><span class="avatar">${String(i+1).padStart(2,'0')}</span><div><h3>${esc(p.name)}</h3><small>${esc(p.focus)}</small></div></div>${options.map(option => { const x = r.reactions.find(x => x.persona_id === p.persona_id && x.option === option); if (!x) return ''; return `<div class="reaction-option"><span class="stance ${esc(x.stance)}">${options.length===2?'OPTION '+option+' · ':''}${esc(stanceLabels[x.stance] || x.stance)}</span><p><b>What could appeal:</b> ${esc(x.appeal)}</p><p><b>What could stop them:</b> ${esc(x.concern)}</p><p class="question"><b>Ask a real customer:</b> ${esc(x.question)}</p></div>`; }).join('')}</article>`).join('')}</div>` : `<div class="empty-state"><span>◎</span><h2>No AI reactions were generated.</h2><p>${esc(r.ai_status)}</p><button class="button secondary" id="offlinePlan">Use the customer interview plan →</button></div>`;
+    $('offlinePlan')?.addEventListener('click', () => selectTab('interviews'));
+    $('tab-interviews').innerHTML = `<p class="insight-caption">Recruit five people who match “${esc(r.brief.audience)}”. Explain the study and ask permission to take notes. These are proposed steps, not completed user tests.</p>${r.interview_plan.map((x,i) => `<article class="interview-step"><span class="interview-index">0${i+1}</span><div><h3>${esc(x.title)}</h3><p>${esc(x.question)}</p><small>Record: ${esc(x.measure)}</small></div></article>`).join('')}${r.experiments.length?`<div class="card"><span class="tiny-label">ADDITIONAL AI-SUGGESTED EXPERIMENTS</span><ul class="experiment-list">${r.experiments.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`:''}<div class="card" style="margin-top:16px"><h3>What to record for your project</h3><p class="insight-caption">Participant ID (no names needed) · audience fit · actual current behavior · choice and reason · requested change · trial or follow-up commitment.</p><button class="button secondary" id="downloadNotes">Download interview notes template ↓</button></div>`;
+    $('downloadNotes').addEventListener('click', () => download('ConsumerSim_Interview_Notes.csv','Participant ID,Date,Audience fit,Current behavior,Choice (A/B/current/neither),Reason,Requested change,Follow-up commitment,Observed or self-reported\n','text/csv'));
+    $('tab-method').innerHTML = `<article class="card method-card"><span class="tiny-label">THE AUDIT TRAIL</span><h3>What was actually analyzed?</h3><ul><li>Source: ${esc(r.panel_meta.source)}. ${esc(r.panel_meta.note)}</li><li>${r.panel_meta.records} available profiles or lenses; ${r.panel.length} selected; ${isAI?r.reactions.length:0} generated offer-level reactions.</li><li>${r.panel_meta.independent_respondents} independent source respondents. This count is source provenance, not people interviewed about this offer.</li><li>Method: ${isAI?'Google Gemini · '+esc(r.model):'Structured interview planning; no AI results'}.</li><li>Focus: ${esc(r.brief.question)}</li><li>Study saved ${esc(new Date(r.created_at).toLocaleString())}. ID: ${esc(r.study_id)}</li></ul><h3>How to interpret this</h3><p>${esc(r.methodology)}</p><p>“Possible appeal”, “needs clarification”, and “potential resistance” describe generated viewpoints. They are not purchase probabilities. We show no adoption percentage or statistical confidence interval.</p><h3>What went to the provider?</h3><p>${isAI?'Your offer, alternative, audience, research question, and the profile fields shown in the perspectives step.':'No completed AI analysis is available for this study. If AI was requested, a provider call may have been attempted.'} Customer profile inputs use a restricted field list. API keys and held-out labels are excluded from saved studies.</p></article>`;
+    const evidenceCount = document.createElement('span'); evidenceCount.id = 'humanEvidenceCount';
+    $('resultSummary').querySelector('.result-meta').lastElementChild.replaceWith(evidenceCount);
+    window.ConsumerSimEvidence.render(r);
+    selectTab(isAI?'insights':'interviews');
+  }
+  $('editStudy').addEventListener('click', () => { if(study) fillBrief(study.brief); showStep('brief'); });
+  function download(filename, text, type='text/markdown;charset=utf-8') {
+    const url = URL.createObjectURL(new Blob([text],{type})); const a = document.createElement('a'); a.href=url; a.download=filename; a.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
+  }
+  $('exportStudy').addEventListener('click', () => {
+    if (!study) return; const r=study;
+    const lines = ['# ConsumerSim — Decision Brief', '', `Study: ${r.study_id}`, `Date: ${r.created_at}`, '', '## The decision', `Audience: ${r.brief.audience}`, `Question: ${r.brief.question}`, `Current solution: ${r.brief.current_solution || 'Not specified'}`, `Option A: ${r.brief.idea}`, ...(r.brief.alternative?[`Option B: ${r.brief.alternative}`]:[]), '', '## Takeaway (hypothesis)', r.takeaway, r.tradeoff, '', '## Source and method', `Source: ${r.panel_meta.source}`, r.panel_meta.note, `Selected perspectives: ${r.panel.length}; generated reactions: ${r.reactions.length}`, `Independent source respondents: ${r.panel_meta.independent_respondents}; actual interviews about this offer recorded here: 0`, `Engine: ${r.engine}; model: ${r.model || 'None'}`, r.ai_status, '', '## Generated perspectives — not customer feedback', ...r.reactions.flatMap(x=>[`### ${r.panel.find(p=>p.persona_id===x.persona_id)?.name || x.persona_id} · Option ${x.option}`,`What could appeal: ${x.appeal}`,`What could stop them: ${x.concern}`,`Ask a real customer: ${x.question}`, '']), '## Customer interview plan', ...r.interview_plan.flatMap((x,i)=>[`${i+1}. ${x.title}`,x.question,`Record: ${x.measure}`, '']), '## Proposed experiments', ...r.experiments.map(x=>'- '+x), '', '## Limitations', r.methodology];
+    const counts = window.ConsumerSimEvidence.count(r.study_id);
+    const evidence = window.ConsumerSimEvidence.markdown(r.study_id);
+    const corrected = lines.map(line => typeof line === 'string' ? line.replace('actual interviews about this offer recorded here: 0', `user-entered interview notes: ${counts.notes} (${counts.participants} participant labels, unverified)`) : line);
+    download(`ConsumerSim_${r.study_id}.md`,[...corrected, ...evidence].join('\n\n'));
+  });
+  async function historyItems() { return hostedDemo ? {studies:browserStore.studies().map(s=>({study_id:s.study_id,idea:s.brief.idea,created_at:s.created_at,engine:s.engine}))} : api('/api/studies'); }
+  async function loadHistoryCount() { try { const r = await historyItems(); $('historyCount').textContent = r.studies.length; } catch {} }
+  async function loadHistory() {
+    $('historyList').innerHTML = '<p class="insight-caption">Loading saved studies…</p>';
+    try {
+      const r = await historyItems(); $('historyCount').textContent = r.studies.length;
+      $('historyList').innerHTML = r.studies.length ? r.studies.map(s => `<button class="history-card" data-study="${esc(s.study_id)}"><div><h3>${esc(s.idea)}</h3><small>${esc(new Date(s.created_at).toLocaleString())} · ${s.engine==='gemini'?'AI hypotheses':'Interview plan'}</small></div><span>↗</span></button>`).join('') : '<div class="empty-state"><span>▤</span><h2>Your first study starts in the concept studio.</h2><p>Saved studies will appear here after you explore an idea.</p><button class="button primary" id="firstStudy">Start a study →</button></div>';
+      $('firstStudy')?.addEventListener('click', () => { showView('studio'); showStep('brief'); });
+      all('[data-study]').forEach(b => b.addEventListener('click',async () => { try { study = hostedDemo ? browserStore.study(b.dataset.study) : await api('/api/studies/'+encodeURIComponent(b.dataset.study)); if(!study) throw new Error('This study is no longer available in this browser.'); renderStudy(study); showView('studio'); showStep('results'); } catch(e) { notify(e.message,true); } }));
+    } catch(e) { $('historyList').textContent=e.message; }
+  }
+  $('feedbackForm').addEventListener('submit',async e => {
+    e.preventDefault(); const b=e.submitter; b.disabled=true;
+    try { const feedback = {study_id:study?.study_id || '', role:$('feedbackRole').value, clarity:Number($('clarity').value), usefulness:Number($('usefulness').value), comment:$('comment').value,created_at:new Date().toISOString()}; browserStore.saveFeedback(feedback); if(!hostedDemo) await api('/api/feedback',feedback); $('feedbackStatus').textContent=hostedDemo?'Saved in this browser. Use Export tester feedback to share the record with the team.':'Thank you. Your feedback has been saved.'; $('feedbackForm').reset(); }
+    catch(err) { $('feedbackStatus').textContent=err.message; } finally { b.disabled=false; }
+  });
+  $('exportFeedback').addEventListener('click', () => download('ConsumerSim_Tester_Feedback.json',JSON.stringify({provenance:'User-entered tool feedback, not independently verified',feedback:browserStore.feedback()},null,2),'application/json'));
+  api('/api/playground/status').then(async s => {
+    hostedDemo = !!s.public_demo;
+    aiConfigured = !!s.gemini_configured;
+    if(hostedDemo) {
+      document.querySelector('[name="source"][value="example"]').checked=true;
+      const companyRadio=document.querySelector('[name="source"][value="company_data"]');companyRadio.checked=false;companyRadio.disabled=true;companyRadio.closest('.source-card').hidden=true;
+      $('uploadCard').hidden=true;
+      const pricingLink=document.querySelector('.sidebar-bottom>a');pricingLink.textContent='Hosted demo · example perspectives';pricingLink.removeAttribute('href');
+      const notice=document.createElement('p');notice.className='hosted-note';notice.textContent='Hosted demo: studies, interview notes, and tester feedback stay in this browser. Export a copy to share with your team. Private survey uploads are available in the local workspace.';$('view-studio').prepend(notice);
+    }
+    $('connectionDot').classList.add(s.gemini_configured?'ready':'offline');
+    $('connectionStatus').textContent=s.gemini_configured?'AI key configured':'Interview planning available';
+    if(s.gemini_configured) { $('planOnly').disabled=false;$('planOnly').checked=false;$('runStudy').innerHTML='Explore this idea <span>↗</span>'; }
+    if(!s.gemini_configured) { $('methodTitle').textContent='Interview planning is available. AI analysis is not enabled.'; $('methodDetail').textContent='Create a plan for real customer interviews. Generated perspectives will be available when AI analysis is enabled.'; $('planOnly').checked=true;$('planOnly').disabled=true;$('runStudy').innerHTML='Create interview plan <span>→</span>'; }
+    await Promise.all([loadVersions(),loadHistoryCount()]);
+  }).catch(() => { $('connectionStatus').textContent='Server unavailable'; $('connectionDot').classList.add('offline'); notify('ConsumerSim could not load server data. Check the server connection and refresh.',true); });
 })();

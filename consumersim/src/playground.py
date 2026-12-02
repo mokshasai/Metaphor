@@ -6,8 +6,8 @@ Supports three persona sources:
   3. company_data - Uses personas built from the user's uploaded CSV/XLSX/JSON dataset
 
 Uses Google Gemini (backend GOOGLE_API_KEY) as the default simulation engine,
-with automatic model fallback and a deterministic panel fallback so live demos
-never fail on transient provider outages.
+with explicit interview-planning fallback when the provider is unavailable.
+An unavailable model never produces invented consumer sentiment.
 """
 from __future__ import annotations
 
@@ -134,75 +134,19 @@ def personas_from_company_data(profiles: list[dict]) -> tuple[list[dict], dict[s
 
 def _fallback_report(idea: str, target_audience: str, sample: list[dict], meta: dict[str, Any], reason: str) -> dict[str, Any]:
     """Structured panel fallback when Gemini API is temporarily unavailable or unconfigured."""
-    reactions = []
-    adopt_n, hes_n, rej_n = 0, 0, 0
-    for idx, p in enumerate(sample):
-        pid = str(p.get("persona_id", f"P-{idx+1}"))
-        budget = str(p.get("budget", "")).lower()
-        seg = p.get("buying_style") or p.get("demographic") or p.get("budget") or "Consumer panelist"
-        if "very limited" in budget or "price-first" in str(seg):
-            stance = "reject" if idx % 2 == 0 else "hesitant"
-        elif "comfortable" in budget or "quality-first" in str(seg):
-            stance = "adopt"
-        else:
-            stance = ("adopt", "hesitant", "reject")[idx % 3]
-
-        if stance == "adopt":
-            adopt_n += 1
-            react_txt = f"Open to trying '{idea[:60]}' if distribution and quality match expectations."
-            obj = "Wants proof of differentiation over current go-to brand."
-        elif stance == "hesitant":
-            hes_n += 1
-            react_txt = "Interested in the core benefit, but price-to-value ratio needs clearer justification."
-            obj = "Uncertain whether switching effort is worth the cost."
-        else:
-            rej_n += 1
-            react_txt = "Unlikely to switch at full price without a trial discount or bundle."
-            obj = "Budget constraint and habit loyalty to existing alternatives."
-
-        reactions.append({
-            "persona_id": pid,
-            "segment": str(seg)[:70],
-            "stance": stance,
-            "reaction": react_txt,
-            "key_objection": obj,
-            "validation_question": "What price point or trial offer would make you switch this week?",
-        })
-
-    tot = max(1, len(reactions))
-    adopt_pct = round(adopt_n * 100 / tot)
-    hes_pct = round(hes_n * 100 / tot)
-    rej_pct = max(0, 100 - adopt_pct - hes_pct)
-
     return {
-        "idea": idea,
-        "target_audience": target_audience,
-        "panel_meta": meta,
-        "model": "panel-fallback",
-        "engine": "panel_fallback",
-        "executive_summary": (
-            f"Evaluated {meta['total_personas']} {meta['source']} personas ({len(sample)} simulated in detail). "
-            f"Directional split shows {adopt_pct}% likely to adopt, {hes_pct}% hesitant on value, and {rej_pct}% resistant. ({reason})"
-        ),
-        "sentiment_breakdown": {
-            "adopt_pct": adopt_pct,
-            "hesitant_pct": hes_pct,
-            "reject_pct": rej_pct,
-        },
-        "top_objections": [
-            "Price-to-value perception compared with entrenched category defaults",
-            "Switching friction without a low-risk first-purchase trial",
-            "Unclear differentiation for budget-constrained segments",
-        ],
+        "idea": idea, "target_audience": target_audience, "panel_meta": meta,
+        "model": None, "engine": "research_plan",
+        "executive_summary": "No AI reactions were generated. Use the questions below to prepare real customer research.",
+        "sentiment_breakdown": {"adopt_pct": None, "hesitant_pct": None, "reject_pct": None},
+        "top_objections": [],
         "recommended_experiments": [
-            "Run a 2-price landing page or shelf test with 15-20 target buyers",
-            "Interview 5 hesitant prospects on what feature/price unlocks a switch",
-            "Test a starter bundle or intro discount before full-price rollout",
+            f"Show this offer to target customers: {idea}. Ask what they understand and what is unclear.",
+            "Ask about their last actual purchase and the alternatives they considered.",
+            "Record actual choices and follow-up commitments separately from positive comments.",
         ],
-        "persona_reactions": reactions,
-        "methodology_note": (
-            "Directional panel simulation. Use this report to sharpen positioning and design real-world customer tests—not as a statistical forecast."
-        ),
+        "persona_reactions": [],
+        "methodology_note": "AI was unavailable or unconfigured. No adoption estimate or simulated customer evidence is available.",
     }
 
 

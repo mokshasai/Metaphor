@@ -87,3 +87,6 @@ button, input { font: inherit; }
   .nav-links { display: none; }
   .products-grid, .connect-grid { grid-template-columns: 1fr; }
 }
+/* Comfortable reading sizes across the Metaphor portal. */
+body{font-size:18px;line-height:1.7}.nav-links,.btn{font-size:16px}.eyebrow,.product-tag,.connect-card small{font-size:13px}.hero-lede{font-size:20px;max-width:760px}.product-card .lead,.feature-list li{font-size:17px;line-height:1.8}.connect-section .sub{font-size:18px}.connect-card h3{font-size:23px;line-height:1.4}.connect-card p{font-size:16px;line-height:1.8}.footer{font-size:14px}.workspace-note{font-size:14px;color:var(--muted);line-height:1.7;margin:20px 0 0}.product-card h2{font-size:36px}.btn{min-height:48px}.nav-row>.btn{margin-left:auto}.logo{font-size:28px}.hero h1{max-width:1000px}.nav-links{margin-left:auto}
+@media(max-width:650px){.hero{padding:50px 0 35px}.hero h1{font-size:42px;letter-spacing:-1.8px}.hero-lede{font-size:18px}.ink-underline{white-space:normal}.nav-row{gap:12px}.nav-row>.btn{font-size:14px;padding:10px 13px}.logo{font-size:25px}.product-card{padding:26px}.product-card h2{font-size:31px}.products-section{padding-bottom:50px}.feature-list li,.product-card .lead{font-size:16px}.hero-actions .btn{width:100%}.connect-section{padding:50px 0}}

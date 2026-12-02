@@ -1,0 +1,3 @@
+/* Metaphor navigation and readable type for the hosted Reaction Lab workspace. */
+body{font-size:16px;line-height:1.65}h1{font-size:40px}h2{font-size:24px}h3{font-size:19px}p{font-size:16px}button,input,select{font-size:16px;min-height:44px}small,.eyebrow,aside footer,.tag{font-size:13px}table,td,th{font-size:14px}nav button{font-size:15px}.metaphor-workspaces{display:grid;gap:7px;margin:18px 8px 0}.metaphor-workspaces a{font-size:14px;text-decoration:none;color:#b4e8d8;padding:6px 0}.metaphor-workspaces+nav{margin-top:18px}
+@media(max-width:700px){h1{font-size:32px}h2{font-size:23px}input,select,button{font-size:16px}.metaphor-workspaces{display:flex;gap:20px;flex-wrap:wrap}}

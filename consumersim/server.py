@@ -11,12 +11,14 @@ import json
 import os
 import re
 import secrets
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -29,6 +31,11 @@ from src.personas import personas_from_profiles
 from src.ai_concept import interview_many
 from src.pilot_feedback import save_feedback
 from src.playground import run_playground_simulation
+from src.studies import StudyRequest, run_study, get_panel
+from src.population_studio import (
+    GenerateBatch, SimulateBatch, SummaryRequest, inspect_upload,
+    example_responses, generate_batch, simulate_batch, summarize, MAX_FILE,
+)
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
@@ -49,6 +56,44 @@ def _load_dotenv() -> None:
 
 _load_dotenv()
 app = FastAPI(title='ConsumerSim Web Studio', version='1.0.0', docs_url='/api/docs')
+_demo_requests = defaultdict(deque)
+
+
+@app.middleware('http')
+async def hosted_demo_boundary(request: Request, call_next):
+    public = os.environ.get('CONSUMERSIM_PUBLIC_DEMO') == '1'
+    path = request.url.path
+    if public and path.startswith('/api/'):
+        if path == '/api/versions' and request.method == 'GET':
+            return JSONResponse({'versions': []}, headers={'Cache-Control': 'no-store'})
+        if path == '/api/studies' and request.method == 'GET':
+            return JSONResponse({'studies': []}, headers={'Cache-Control': 'no-store'})
+        allowed = {('/api/health', 'GET'), ('/api/playground/status', 'GET'),
+                   ('/api/studies', 'POST'), ('/api/studies/panel', 'POST'),
+                   ('/api/populations/example', 'GET'), ('/api/populations/models', 'GET'), ('/api/populations/inspect', 'POST'),
+                   ('/api/populations/generate', 'POST'), ('/api/populations/simulate', 'POST'),
+                   ('/api/populations/summarize', 'POST')}
+        if (path, request.method) not in allowed:
+            return JSONResponse({'detail': 'This hosted demo keeps studies and notes in your browser. Private uploads and shared server records are disabled.'}, status_code=403)
+        population_ai = path in {'/api/populations/generate', '/api/populations/simulate', '/api/populations/summarize'}
+        if (path == '/api/studies' or population_ai) and request.method == 'POST':
+            # Best-effort per-instance demo throttle; not a distributed production quota.
+            now = time.monotonic()
+            for old_ip in list(_demo_requests):
+                if not _demo_requests[old_ip] or now - _demo_requests[old_ip][-1] > 600:
+                    del _demo_requests[old_ip]
+            ip = request.headers.get('x-forwarded-for', request.client.host if request.client else 'unknown').split(',')[0].strip()
+            recent = _demo_requests[ip + (':population' if population_ai else '')]
+            while recent and now - recent[0] > 600:
+                recent.popleft()
+            limit = 120 if population_ai else 8
+            if len(recent) >= limit:
+                return JSONResponse({'detail': 'Demo request limit reached. Completed batches are preserved; retry unfinished batches in ten minutes.'}, status_code=429, headers={'Retry-After': '600'})
+            recent.append(now)
+    response = await call_next(request)
+    if path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
 
 class RunRequest(BaseModel):
     version_id: str
@@ -74,7 +119,8 @@ class AIRequest(BaseModel):
     sample_count: int = Field(2, ge=1, le=3)
 
 class FeedbackRequest(BaseModel):
-    version_id: str
+    version_id: str = ''
+    study_id: str = Field('', max_length=80)
     role: str = Field(..., min_length=2, max_length=80)
     clarity: int = Field(..., ge=1, le=5)
     usefulness: int = Field(..., ge=1, le=5)
@@ -86,7 +132,7 @@ class PlaygroundRequest(BaseModel):
     panel_size: int = Field(500, ge=5, le=1000)
     target_audience: str = Field('', max_length=200)
     version_id: str = Field('', max_length=80)
-    model: str = Field('gemini-3.8-flash', max_length=64)
+    model: str = Field('', max_length=64)
 
 
 def _jsonify(item: Any) -> Any:
@@ -297,8 +343,11 @@ def ai_concept(q: AIRequest):
 def playground_status():
     return {
         'gemini_configured': bool(os.environ.get('GOOGLE_API_KEY', '').strip()),
-        'default_model': 'gemini-3.8-flash',
+        'default_model': os.environ.get('GOOGLE_MODEL', '').strip() or 'gemini-flash-latest',
         'sources': ['synthetic', 'socsci210', 'company_data'],
+        'public_demo': os.environ.get('CONSUMERSIM_PUBLIC_DEMO') == '1',
+        'population_limit': 200,
+        'pipeline': 'survey-persona-simulation',
     }
 
 
@@ -329,13 +378,141 @@ def playground_run(q: PlaygroundRequest):
 
 @app.post('/api/feedback')
 def feedback(q: FeedbackRequest):
-    _version(q.version_id)
-    save_feedback(q.role, q.clarity, q.usefulness, q.comment, dataset_id=q.version_id)
+    if q.version_id:
+        _version(q.version_id)
+    if q.study_id:
+        _study_path(q.study_id)
+    save_feedback(q.role, q.clarity, q.usefulness, q.comment, dataset_id=q.study_id or q.version_id or 'product-pilot')
     return {'saved': True}
+
+
+def _study_path(study_id: str):
+    if not RUN_RE.fullmatch(study_id):
+        raise HTTPException(400, 'Invalid study ID')
+    path = data_dir() / 'studies' / (study_id + '.json')
+    if not path.exists():
+        raise HTTPException(404, 'Study not found')
+    return path
+
+
+@app.post('/api/studies/panel')
+def study_panel(q: StudyRequest):
+    try:
+        panel, meta = get_panel(q)
+        return {'panel': panel, 'metadata': meta}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post('/api/studies')
+def create_study(q: StudyRequest):
+    try:
+        return run_study(q)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get('/api/studies')
+def saved_studies():
+    folder = data_dir() / 'studies'
+    items = []
+    for path in sorted(folder.glob('*.json'), reverse=True)[:30]:
+        try:
+            s = json.loads(path.read_text(encoding='utf-8'))
+            items.append({'study_id': s['study_id'], 'idea': s['brief']['idea'], 'created_at': s['created_at'], 'engine': s['engine']})
+        except (ValueError, KeyError):
+            continue
+    return {'studies': items}
+
+
+@app.get('/api/studies/{study_id}')
+def get_study(study_id: str):
+    return json.loads(_study_path(study_id).read_text(encoding='utf-8'))
 
 
 @app.get('/')
 def home():
+    return FileResponse(WEB / 'studio.html')
+
+
+@app.get('/concepts')
+def concept_studio():
     return FileResponse(WEB / 'index.html')
+
+
+@app.get('/api/populations/example')
+def population_example():
+    return example_responses()
+
+
+@app.get('/api/populations/models')
+def population_models():
+    from src.google_ai import available_text_models, ProviderError
+    key = os.environ.get('GOOGLE_API_KEY', '').strip()
+    if not key:
+        raise HTTPException(503, 'AI key is not configured.')
+    try:
+        return {'models': available_text_models(key), 'configured': os.environ.get('GOOGLE_MODEL', '').strip() or 'gemini-flash-latest'}
+    except ProviderError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.post('/api/populations/inspect')
+async def inspect_responses(file: UploadFile = File(...)):
+    try:
+        chunks, total = [], 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_FILE:
+                raise HTTPException(413, 'Maximum survey upload size is 5 MB.')
+            chunks.append(chunk)
+        return inspect_upload(b''.join(chunks), file.filename or 'responses.csv')
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        await file.close()
+
+
+def _population_result(fn, request):
+    try:
+        return fn(request)
+    except ValueError as exc:
+        if not os.environ.get('GOOGLE_API_KEY', '').strip():
+            raise HTTPException(503, 'AI is not enabled. No synthetic fallback is used.') from None
+        raise HTTPException(502, 'AI output did not pass validation. Retry the unfinished batch; completed batches are preserved.') from None
+    except RuntimeError as exc:
+        from src.google_ai import ProviderError
+        detail = str(exc) if isinstance(exc, ProviderError) else 'AI could not complete this batch. Completed batches are preserved; retry it.'
+        if isinstance(exc, ProviderError) and exc.status_code == 429:
+            headers = {'X-AI-Quota-Kind': exc.quota_kind}
+            if exc.quota_kind != 'daily':
+                headers['Retry-After'] = str(exc.retry_after)
+            raise HTTPException(429, detail, headers=headers) from None
+        raise HTTPException(502, detail) from None
+
+
+@app.post('/api/populations/generate')
+def population_generate(q: GenerateBatch):
+    return _population_result(generate_batch, q)
+
+
+@app.post('/api/populations/simulate')
+def population_simulate(q: SimulateBatch):
+    return _population_result(simulate_batch, q)
+
+
+@app.post('/api/populations/summarize')
+def population_summarize(q: SummaryRequest):
+    return _population_result(summarize, q)
+
+
+@app.get('/pricing')
+def pricing_lab():
+    if os.environ.get('CONSUMERSIM_PUBLIC_DEMO') == '1':
+        return RedirectResponse('/')
+    return FileResponse(WEB / 'pricing.html')
 
 app.mount('/assets', StaticFiles(directory=WEB), name='assets')
