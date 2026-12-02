@@ -265,7 +265,7 @@
         a.download='ConsumerSim_Playground_Report.md';
         a.click();
       });
-    }catch(err){toast(err.message,true);}finally{b.disabled=false;b.textContent='Run AI Playground ↗';}
+    }catch(err){$('aiResults').hidden=false;$('aiResults').innerHTML=`<div class="ai-reaction" style="border-left:3px solid #b94a3e"><strong style="color:#b94a3e">Error</strong><p>${safe(err.message)}</p></div>`;toast(err.message,true);}finally{b.disabled=false;b.textContent='Run AI Playground ↗';}
   });
   ['clarity','usefulness'].forEach(id=>$(id).addEventListener('input',()=>$(id+'Val').textContent=$(id).value));
   $('feedbackForm').addEventListener('submit',async e=>{
