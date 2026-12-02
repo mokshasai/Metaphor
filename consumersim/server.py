@@ -32,6 +32,22 @@ from src.playground import run_playground_simulation
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
+
+
+def _load_dotenv() -> None:
+    """Load key=value pairs from local .env into os.environ if not already set."""
+    env_file = ROOT / '.env'
+    if not env_file.is_file():
+        return
+    for line in env_file.read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        k, v = line.split('=', 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
 app = FastAPI(title='ConsumerSim Web Studio', version='1.0.0', docs_url='/api/docs')
 
 class RunRequest(BaseModel):
@@ -70,7 +86,7 @@ class PlaygroundRequest(BaseModel):
     panel_size: int = Field(500, ge=5, le=1000)
     target_audience: str = Field('', max_length=200)
     version_id: str = Field('', max_length=80)
-    model: str = Field('gemini-2.5-flash', max_length=64)
+    model: str = Field('gemini-3.8-flash', max_length=64)
 
 
 def _jsonify(item: Any) -> Any:
@@ -281,7 +297,7 @@ def ai_concept(q: AIRequest):
 def playground_status():
     return {
         'gemini_configured': bool(os.environ.get('GOOGLE_API_KEY', '').strip()),
-        'default_model': 'gemini-2.5-flash',
+        'default_model': 'gemini-3.8-flash',
         'sources': ['synthetic', 'socsci210', 'company_data'],
     }
 
@@ -289,8 +305,6 @@ def playground_status():
 @app.post('/api/playground/run')
 def playground_run(q: PlaygroundRequest):
     key = os.environ.get('GOOGLE_API_KEY', '').strip()
-    if not key:
-        raise HTTPException(503, 'GOOGLE_API_KEY is not configured on the backend')
     profiles = None
     if q.source == 'company_data':
         if not q.version_id:
@@ -310,7 +324,7 @@ def playground_run(q: PlaygroundRequest):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(502, f'Playground simulation failed ({type(exc).__name__}). Check Gemini key, quota, and network.') from exc
+        raise HTTPException(502, f'Playground simulation failed ({type(exc).__name__}).') from exc
 
 
 @app.post('/api/feedback')

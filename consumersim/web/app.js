@@ -178,6 +178,12 @@
   $('briefButton').addEventListener('click',()=>{if(lastRun)window.location.href='/api/runs/'+encodeURIComponent(lastRun.run_id)+'/brief';});
 
   let lastPlaygroundReport=null;
+  document.querySelectorAll('.pg-preset').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      $('idea').value=btn.dataset.idea||'';
+      $('pgAudience').value=btn.dataset.aud||'';
+    });
+  });
   api('/api/playground/status').then(s=>{
     if($('pgKeyStatus')) $('pgKeyStatus').textContent=s.gemini_configured?'✓ Gemini backend ready':'⚠ Set GOOGLE_API_KEY in .env on backend';
   }).catch(()=>{});
